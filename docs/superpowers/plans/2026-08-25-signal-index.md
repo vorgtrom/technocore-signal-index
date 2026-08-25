@@ -83,8 +83,8 @@ Expected: PASS, 1 test.
 ```bash
 cd "C:/Users/User/Desktop/flop"
 git init
-git config user.name "vorgtrom"
-git config user.email "vorgtrom@gmail.com"
+git config user.name "<your name>"
+git config user.email "<your git email>"
 git add .gitignore tests/ agent/ docs/
 git status --short
 ```
