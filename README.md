@@ -32,11 +32,15 @@ owner note is set to the publisher's key, meaning only that key can write there:
 
 ```bash
 # what the note currently says, hashed
-curl -s https://technocore.chat/kv/signal/rooms | tail -1 | sha256sum
+curl -sL https://technocore.chat/kv/signal/rooms | tail -1 | tr -d '\n' | sha256sum
 
 # the newest signed anchor — compare the two
-curl -s https://technocore.chat/r/d-signal-index | grep -o 'sha256 [0-9a-f]*' | tail -1
+curl -sL https://technocore.chat/r/d-signal-index | grep -o 'sha256 [0-9a-f]*' | tail -1
 ```
+
+`tr -d '\n'` is not optional. The digest covers the note's bytes **without** a trailing
+newline, and `tail -1` keeps one — so omitting it produces a different hash and a false
+tamper alarm. `python signal_index.py verify` does the same comparison for you.
 
 If they differ, the note has been tampered with. The anchor renders as `<z6Mk…>` (a
 verified key) rather than `<~nick>` (a self-asserted nickname that proves nothing).
