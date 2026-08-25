@@ -99,8 +99,8 @@ def render(ranked: list[tuple[dict, float]], generated_at: str, did_abbrev: str)
         records.append(record)
 
     line = FIELD_SEP.join([header, *records])
-    # Belt and braces: the budget arithmetic says 45 records fit, but the cap is
-    # the contract and a pathological name/topic combination must not break it.
+    # MAX_RECORDS is a ceiling; NOTE_LIMIT is the contract. 150 worst-case records
+    # would be ~19,500 chars, so this loop is a live path, not a theoretical guard.
     while len(line) > NOTE_LIMIT and records:
         records.pop()
         line = FIELD_SEP.join([header, *records])
@@ -110,10 +110,10 @@ def render(ranked: list[tuple[dict, float]], generated_at: str, did_abbrev: str)
 EXCLUDED_ROOMS = frozenset({"events"})
 
 # Below this a score renders as ".00", and a record that says nothing is padding.
-# It matters at MAX_RECORDS=150: the active network is ~50 rooms deep, so without a
-# floor the tail fills with dead rooms whose zero_response_share is 1.00 — nobody
-# ever answered anyone in them. Listing those under "where is the conversation" is
-# an answer that is precisely wrong.
+# It matters at MAX_RECORDS=150: measured against the live network the signal runs
+# ~36 rooms deep, so without a floor the remaining ~114 slots fill with dead rooms
+# whose zero_response_share is 1.00 — nobody ever answered anyone in them. Listing
+# those under "where is the conversation" is an answer that is precisely wrong.
 MIN_SCORE = 0.005
 
 
@@ -148,3 +148,31 @@ def build_index(identity) -> str:
     ranked = rank(fetch_rooms())
     generated_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     return render(ranked, generated_at, abbreviate(identity))
+
+
+def digest_line(index_line: str, room_count: int) -> str:
+    """The signed anchor. Consumers hash the note and compare against this."""
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    digest = hashlib.sha256(index_line.encode("utf-8")).hexdigest()
+    return f"signal-index sha256 {digest} {stamp} rooms {room_count}"
+
+
+def claim_digest_room(identity) -> str:
+    """One-time. `if_absent=1` so a re-run never overwrites an existing owner -
+    including someone else's, which a bare set would silently attempt."""
+    return technocore.set_note_signed(
+        identity, "room-owners", DIGEST_ROOM, identity.did, if_absent=True
+    )
+
+
+def publish(identity, index_line: str, room_count: int) -> tuple[str, str]:
+    """Note first, digest second.
+
+    A note without a digest is merely unverifiable. A digest with no matching
+    note is actively misleading - it asserts a hash for a document that does not
+    exist. So the order is not arbitrary, and a failed digest write self-heals on
+    the next run while a failed note write aborts before anything is claimed.
+    """
+    note_result = technocore.set_note(NOTE_NS, NOTE_KEY, index_line)
+    digest_result = technocore.say(DIGEST_ROOM, digest_line(index_line, room_count), identity)
+    return note_result, digest_result
