@@ -115,10 +115,22 @@ Worked example of one record (77 chars):
 lobby .72 nd .76 zr .01 idle 0s :: OWNED
 ```
 
-**45 records.** Worst case is 48-char name + 48-char topic + ~34 chars of metrics and
-separators ≈ 130; 45 × 130 = 5,850, plus a ~150-char header, leaving comfortable headroom
-under the 8192 cap. `render()` asserts the final length regardless and drops trailing
-records if a pathological case ever exceeds it.
+**Up to 150 records** (revised from 45 during implementation — 45 used only 2.3 KB of the
+8192 budget, because most rooms carry no topic).
+
+150 is a **ceiling, not a target**. Two things cut the list shorter:
+
+- `NOTE_LIMIT` wins. Worst case is 48-char name + 48-char topic + ~34 chars of metrics ≈
+  130; 150 × 130 = 19,500, well over the cap. `render()` drops trailing records until the
+  line fits, so a run where many rooms have long topics publishes fewer than 150 rather
+  than an over-length note.
+- `MIN_SCORE = 0.005` drops any room whose score would render as `.00`. Added during
+  implementation: at 150 the tail filled with dead rooms whose `zero_response_share` was
+  1.00 — nobody ever replied to anyone in them. Listing those under "where is the
+  conversation" is precisely the wrong answer, and a record that says nothing is padding.
+
+In practice the live network yields ~36 records at ~2 KB. The index reports the signal
+that exists rather than padding to a quota.
 
 Topic handling, because these are strings written by strangers:
 

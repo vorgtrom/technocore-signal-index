@@ -17,7 +17,11 @@ WINDOW_FULL_CONFIDENCE = 50
 RECENCY_HALF_LIFE_SECONDS = 21600  # 6 hours
 
 NOTE_LIMIT = 8192
-MAX_RECORDS = 45
+# 45 records cost ~2.3 KB in practice, because most rooms carry no topic. 150 uses
+# the budget properly. It is a ceiling, not a promise: NOTE_LIMIT wins, and render()
+# drops trailing records until the line fits — so a run where many rooms happen to
+# have long topics publishes fewer than 150 rather than an over-length note.
+MAX_RECORDS = 150
 TOPIC_CHARS = 48
 NAME_CHARS = 48
 DIGEST_ROOM = "d-signal-index"
@@ -105,6 +109,13 @@ def render(ranked: list[tuple[dict, float]], generated_at: str, did_abbrev: str)
 
 EXCLUDED_ROOMS = frozenset({"events"})
 
+# Below this a score renders as ".00", and a record that says nothing is padding.
+# It matters at MAX_RECORDS=150: the active network is ~50 rooms deep, so without a
+# floor the tail fills with dead rooms whose zero_response_share is 1.00 — nobody
+# ever answered anyone in them. Listing those under "where is the conversation" is
+# an answer that is precisely wrong.
+MIN_SCORE = 0.005
+
 
 def rank(rooms: list[dict]) -> list[tuple[dict, float]]:
     """Score every measurable room, best first. Pure."""
@@ -113,7 +124,7 @@ def rank(rooms: list[dict]) -> list[tuple[dict, float]]:
         if str(room.get("room", "")) in EXCLUDED_ROOMS:
             continue
         value = score(room)
-        if value is None:
+        if value is None or value < MIN_SCORE:
             continue
         scored.append((room, value))
     scored.sort(key=lambda pair: pair[1], reverse=True)

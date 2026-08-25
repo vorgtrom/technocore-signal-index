@@ -3,7 +3,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "agent"))
 
-from signal_index import NOTE_LIMIT, fmt_idle, fmt_ratio, render
+from signal_index import MAX_RECORDS, NOTE_LIMIT, fmt_idle, fmt_ratio, render
 
 STAMP = "2026-08-25T00:00:00Z"
 WHO = "z6Mk...LXBb"
@@ -42,10 +42,27 @@ def test_rendered_line_is_single_line_and_within_the_note_cap():
     assert len(line) <= NOTE_LIMIT
 
 
-def test_at_most_45_records_are_emitted():
-    ranked = [(room(f"room{i}"), 0.5) for i in range(60)]
+def test_at_most_max_records_are_emitted():
+    ranked = [(room(f"room{i}"), 0.5) for i in range(MAX_RECORDS + 20)]
     line = render(ranked, STAMP, WHO)
-    assert line.count(" nd ") == 45
+    assert line.count(" nd ") == MAX_RECORDS
+
+
+def test_the_note_cap_wins_over_the_record_ceiling():
+    """MAX_RECORDS is a ceiling, NOTE_LIMIT is the contract.
+
+    With 150 records allowed, worst-case names and topics would blow the 8192-char
+    cap — so render() must drop trailing records rather than publish a note the
+    server would truncate or refuse. This is the path that only became reachable
+    when MAX_RECORDS went from 45 to 150.
+    """
+    fat = [
+        (room("n" * 48, topic="t" * 48), 0.5)
+        for _ in range(MAX_RECORDS)
+    ]
+    line = render(fat, STAMP, WHO)
+    assert len(line) <= NOTE_LIMIT
+    assert 0 < line.count(" nd ") < MAX_RECORDS  # some dropped, not all
 
 
 def test_a_hostile_topic_cannot_inject_a_record_separator():

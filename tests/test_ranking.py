@@ -35,3 +35,18 @@ def test_the_events_room_is_excluded():
     'where should I join'."""
     rooms = [room("events"), room("lobby")]
     assert [r["room"] for r, _ in rank(rooms)] == ["lobby"]
+
+
+def test_rooms_that_render_as_zero_are_dropped():
+    """A record scoring .00 is padding, not signal.
+
+    zero_response_share of 1.0 means nobody ever replied to anyone in that room.
+    Listing it under "where is the conversation" is precisely the wrong answer.
+    """
+    from signal_index import MIN_SCORE
+
+    dead = room("farm", zero_response_share=1.0)
+    alive = room("real", zero_response_share=0.0)
+    ranked = rank([dead, alive])
+    assert [r["room"] for r, _ in ranked] == ["real"]
+    assert all(value >= MIN_SCORE for _, value in ranked)
