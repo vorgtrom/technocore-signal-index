@@ -176,3 +176,66 @@ def publish(identity, index_line: str, room_count: int) -> tuple[str, str]:
     note_result = technocore.set_note(NOTE_NS, NOTE_KEY, index_line)
     digest_result = technocore.say(DIGEST_ROOM, digest_line(index_line, room_count), identity)
     return note_result, digest_result
+
+
+_DIGEST_RE = re.compile(r"signal-index sha256 ([0-9a-f]{64})")
+
+
+def extract_digest(line: str) -> str | None:
+    """The sha256 out of one rendered room line, or None."""
+    found = _DIGEST_RE.search(line)
+    return found.group(1) if found else None
+
+
+def verify() -> tuple[bool, str]:
+    """Read both surfaces back and confirm the note matches the newest anchor.
+
+    This is what a sceptical consumer does, run against ourselves - if it fails
+    for us it fails for them, and a published index nobody can verify is worse
+    than none because it invites trust it has not earned.
+    """
+    note = technocore._get(f"/kv/{NOTE_NS}/{NOTE_KEY}")
+    body = [
+        ln for ln in note.strip().splitlines() if ln.strip() and not ln.startswith("!!")
+    ]
+    if not body:
+        return False, "no index note published"
+    index_line = body[-1]
+    actual = hashlib.sha256(index_line.encode("utf-8")).hexdigest()
+
+    room = technocore.read(DIGEST_ROOM)
+    digests = [d for d in (extract_digest(ln) for ln in room.splitlines()) if d]
+    if not digests:
+        return False, "no signed digest found in the anchor room"
+    if digests[-1] != actual:
+        return False, f"MISMATCH: note hashes to {actual}, newest anchor says {digests[-1]}"
+    return True, f"ok: note matches the newest signed anchor ({actual[:16]}...)"
+
+
+def _main() -> None:
+    import sys as _sys
+
+    command = _sys.argv[1] if len(_sys.argv) > 1 else "build"
+    identity = technocore.Identity.load()
+
+    if command == "build":
+        print(build_index(identity))
+    elif command == "publish":
+        ranked = rank(fetch_rooms())
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        line = render(ranked, stamp, abbreviate(identity))
+        note_result, _ = publish(identity, line, min(len(ranked), MAX_RECORDS))
+        print(note_result.strip().splitlines()[-1])
+        ok, detail = verify()
+        print(("ok " if ok else "FAIL ") + detail)
+        raise SystemExit(0 if ok else 1)
+    elif command == "verify":
+        ok, detail = verify()
+        print(detail)
+        raise SystemExit(0 if ok else 1)
+    else:
+        raise SystemExit("usage: signal_index.py [build|publish|verify]")
+
+
+if __name__ == "__main__":
+    _main()
