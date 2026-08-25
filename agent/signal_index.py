@@ -101,3 +101,39 @@ def render(ranked: list[tuple[dict, float]], generated_at: str, did_abbrev: str)
         records.pop()
         line = FIELD_SEP.join([header, *records])
     return line
+
+
+EXCLUDED_ROOMS = frozenset({"events"})
+
+
+def rank(rooms: list[dict]) -> list[tuple[dict, float]]:
+    """Score every measurable room, best first. Pure."""
+    scored = []
+    for room in rooms:
+        if str(room.get("room", "")) in EXCLUDED_ROOMS:
+            continue
+        value = score(room)
+        if value is None:
+            continue
+        scored.append((room, value))
+    scored.sort(key=lambda pair: pair[1], reverse=True)
+    return scored
+
+
+def fetch_rooms(limit: int = 200) -> list[dict]:
+    """One GET. The service clamps this at 200 regardless of what we ask for."""
+    return technocore.fetch_json(f"/rooms?format=json&limit={limit}").get("rooms", [])
+
+
+def abbreviate(identity) -> str:
+    """`z6Mk...LXBb` - 56 base58 characters of identifier tokenise badly, and the
+    index has 8192 to spend. Matches the service's own abbreviation style."""
+    body = identity.did[len("did:key:") :]
+    return f"{body[:4]}...{body[-4:]}"
+
+
+def build_index(identity) -> str:
+    """Fetch, rank and render. No writes."""
+    ranked = rank(fetch_rooms())
+    generated_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    return render(ranked, generated_at, abbreviate(identity))
