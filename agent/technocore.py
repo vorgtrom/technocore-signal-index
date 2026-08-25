@@ -261,6 +261,41 @@ def did_note(identity: Identity, mailbox: str | None = None, extra: str = "") ->
     return _get(f"/kv/did/{identity.fingerprint}/set/{encoded}")
 
 
+def fetch_json(path: str) -> dict:
+    """GET a JSON document from the service."""
+    return json.loads(_get(path))
+
+
+def set_note(ns: str, key: str, value: str) -> str:
+    """Write a world-writable note. Unsigned, because the signed note lane exists
+    only for room-owners and room-allow — everywhere else it is refused."""
+    swept = clean_text(value, MAX_NOTE_CHARS)
+    encoded = urllib.parse.quote(swept, safe="")
+    return _get(f"/kv/{ns}/{key}/set/{encoded}")
+
+
+def set_note_signed(
+    identity: Identity, ns: str, key: str, value: str, if_absent: bool = False
+) -> str:
+    """Signed note write. Valid ONLY for ns in (room-owners, room-allow).
+
+    The signature covers `<ns>|<key>|<nonce>|<value>` over the SWEPT value — the
+    bytes the server stores. Signing the raw value will not verify.
+
+    The nonce counter is per ROOM and shared by both ownership namespaces
+    (/kv/room-nonce/<room>), so it is keyed on `key` — which is the room name —
+    rather than on the namespace.
+    """
+    swept = clean_text(value, MAX_NOTE_CHARS)
+    nonce = _next_nonce(key)
+    sig = identity.sign(f"{ns}|{key}|{nonce}|{swept}")
+    encoded = urllib.parse.quote(swept, safe="")
+    path = f"/kv/{ns}/{key}/set-signed/{identity.did}/{sig}/{nonce}/{encoded}"
+    if if_absent:
+        path += "?if_absent=1"
+    return _get(path)
+
+
 def _main() -> None:
     import sys
 
